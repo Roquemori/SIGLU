@@ -3,12 +3,15 @@ package com.siglu.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.siglu.dto.ColaboradorRequest;
 import com.siglu.dto.ColaboradorResponse;
+import com.siglu.dto.ContratoDTO;
 import com.siglu.dto.PageResponse;
 import com.siglu.entity.Colaborador;
+import com.siglu.entity.Contrato;
 import com.siglu.entity.HistorialCambio;
 import com.siglu.exception.ResourceAlreadyExistsException;
 import com.siglu.exception.ResourceNotFoundException;
 import com.siglu.repository.ColaboradorRepository;
+import com.siglu.repository.ContratoRepository;
 import com.siglu.repository.HistorialCambioRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +30,7 @@ import java.time.LocalDateTime;
 public class ColaboradorService {
     
     private final ColaboradorRepository colaboradorRepository;
+    private final ContratoRepository contratoRepository;
     private final HistorialCambioRepository historialCambioRepository;
     private final ObjectMapper objectMapper;
     
@@ -145,6 +149,23 @@ public class ColaboradorService {
         return mapToResponse(colaborador);
     }
     
+    @Transactional(readOnly = true)
+    public ContratoDTO findContratoActivoByColaboradorId(Long colaboradorId) {
+        // Verificar que el colaborador existe
+        colaboradorRepository.findById(colaboradorId)
+            .orElseThrow(() -> new ResourceNotFoundException("Colaborador no encontrado con id: " + colaboradorId));
+        
+        // Buscar contrato activo
+        Contrato contrato = contratoRepository.findByColaboradorIdAndEstadoTrue(colaboradorId)
+            .orElse(null);
+        
+        if (contrato == null) {
+            return null;
+        }
+        
+        return convertToContratoDTO(contrato);
+    }
+    
     private Colaborador mapToEntity(ColaboradorRequest request) {
         Colaborador colaborador = new Colaborador();
         colaborador.setDni(request.dni());
@@ -216,6 +237,46 @@ public class ColaboradorService {
         );
     }
     
+    private ContratoDTO convertToContratoDTO(Contrato contrato) {
+        if (contrato == null) return null;
+        
+        ContratoDTO dto = new ContratoDTO();
+        dto.setId(contrato.getId());
+        dto.setColaboradorId(contrato.getColaborador().getId());
+        dto.setColaboradorNombre(contrato.getColaborador().getNombres() + " " + 
+                                  contrato.getColaborador().getApellidoPaterno());
+        
+        if (contrato.getTipoContrato() != null) {
+            dto.setTipoContratoId(contrato.getTipoContrato().getId());
+            dto.setTipoContratoNombre(contrato.getTipoContrato().getNombre());
+        }
+        
+        if (contrato.getPuestoTrabajo() != null) {
+            dto.setPuestoTrabajoId(contrato.getPuestoTrabajo().getId());
+            dto.setPuestoTrabajoNombre(contrato.getPuestoTrabajo().getNombre());
+        }
+        
+        if (contrato.getArea() != null) {
+            dto.setAreaId(contrato.getArea().getId());
+            dto.setAreaNombre(contrato.getArea().getNombre());
+        }
+        
+        dto.setFechaInicio(contrato.getFechaInicio());
+        dto.setFechaFin(contrato.getFechaFin());
+        dto.setSueldoBase(contrato.getSueldoBase());
+        dto.setRegimenLaboral(contrato.getRegimenLaboral());
+        dto.setRegimenPensionario(contrato.getRegimenPensionario());
+        dto.setEstado(contrato.getEstado());
+        
+        if (contrato.getMotivoSalida() != null) {
+            dto.setMotivoSalidaId(contrato.getMotivoSalida().getId());
+            dto.setMotivoSalidaNombre(contrato.getMotivoSalida().getNombre());
+        }
+        
+        dto.setFechaCese(contrato.getFechaCese());
+        return dto;
+    }
+    
     private void registrarHistorial(String tabla, Colaborador anterior, Colaborador nuevo, String accion) {
         try {
             HistorialCambio historial = new HistorialCambio();
@@ -223,7 +284,7 @@ public class ColaboradorService {
             historial.setRegistroId(nuevo != null ? nuevo.getId() : anterior.getId());
             historial.setAccion(accion);
             historial.setFechaCambio(LocalDateTime.now());
-            historial.setIpOrigen("127.0.0.1"); // IP por defecto
+            historial.setIpOrigen("127.0.0.1");
             
             if (anterior != null) {
                 historial.setValorAnterior(objectMapper.writeValueAsString(mapToResponse(anterior)));
@@ -232,11 +293,11 @@ public class ColaboradorService {
                 historial.setValorNuevo(objectMapper.writeValueAsString(mapToResponse(nuevo)));
             }
             
-            // Obtener usuario actual
-            Long usuarioId = 1L; // Default
+            Long usuarioId = 1L;
             try {
                 Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
                 if (principal instanceof UserDetails) {
+                    // Aquí podrías obtener el ID del usuario desde el principal
                     usuarioId = 1L;
                 }
             } catch (Exception e) {

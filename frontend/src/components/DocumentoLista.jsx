@@ -1,183 +1,367 @@
 import React, { useState } from 'react';
 import { documentoApi } from '../api/documentoApi';
+import { tipoDocumentoApi } from '../api/tipoDocumentoApi';
 import { useFetch } from '../hooks/useFetch';
 
-const DocumentoLista = ({ colaboradorId, colaboradorNombre, onRefresh }) => {
-  const [page, setPage] = useState(0);
+/* ─── Celda con truncado + tooltip ─── */
+const TruncCell = ({ text, color }) => (
+  <td
+    title={text}
+    style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: color || 'inherit', padding: '10px 12px' }}
+  >
+    {text}
+  </td>
+);
+
+/* ─── Icono según tipo de archivo ─── */
+const fileIcon = (mimeType, nombre) => {
+  if (mimeType === 'application/pdf')    return 'fa-file-pdf';
+  if (mimeType?.startsWith('image/'))    return 'fa-file-image';
+  if (mimeType?.includes('word'))        return 'fa-file-word';
+  if (nombre?.toLowerCase().includes('.xls')) return 'fa-file-excel';
+  return 'fa-file-alt';
+};
+
+/* ═══════════════════════════════════════════
+   UPLOADER — panel inline (sin modal)
+═══════════════════════════════════════════ */
+const UploaderPanel = ({ colaboradorId, onSuccess, onCancel }) => {
+  const [tipoDocumentoId, setTipoDocumentoId] = useState('');
+  const [selectedFile,    setSelectedFile]    = useState(null);
+  const [uploading,       setUploading]       = useState(false);
+  const [error,           setError]           = useState('');
+
+  const { data: tiposData } = useFetch(() => tipoDocumentoApi.getAll(), []);
+  const tiposDocumento = tiposData?.data || tiposData || [];
+
+  const handleFile = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { setError('El archivo no puede superar 10 MB'); return; }
+    const allowed = ['application/pdf','image/jpeg','image/png','application/msword',
+                     'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+    if (!allowed.includes(file.type)) { setError('Solo PDF, JPEG, PNG, DOC, DOCX'); return; }
+    setSelectedFile(file);
+    setError('');
+  };
+
+  const handleUpload = async () => {
+    if (!selectedFile)    { setError('Selecciona un archivo'); return; }
+    if (!tipoDocumentoId) { setError('Selecciona el tipo de documento'); return; }
+    setUploading(true); setError('');
+    try {
+      await documentoApi.upload(selectedFile, colaboradorId, tipoDocumentoId);
+      onSuccess();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Error al subir el documento');
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div
+      className="rounded-3 mb-3 p-3"
+      style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}
+    >
+      <div className="d-flex align-items-center gap-2 mb-3 pb-2" style={{ borderBottom: '1px solid #e5e7eb' }}>
+        <i className="fas fa-cloud-upload-alt" style={{ color: '#185FA5' }}></i>
+        <span className="fw-semibold small">Subir nuevo documento</span>
+      </div>
+
+      {error && (
+        <div className="alert alert-danger py-2 small mb-3">
+          <i className="fas fa-exclamation-circle me-2"></i>{error}
+        </div>
+      )}
+
+      <div className="row g-3">
+        {/* Tipo de documento */}
+        <div className="col-12 col-md-5">
+          <label className="form-label small fw-medium mb-1">
+            <i className="fas fa-tag me-1 text-muted"></i>Tipo de documento <span className="text-danger">*</span>
+          </label>
+          <select
+            className="form-select form-select-sm"
+            value={tipoDocumentoId}
+            onChange={(e) => setTipoDocumentoId(e.target.value)}
+            disabled={uploading}
+          >
+            <option value="">Seleccionar tipo...</option>
+            {tiposDocumento.map((t) => (
+              <option key={t.id} value={t.id}>[{t.seccion}] {t.nombre}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Selector de archivo */}
+        <div className="col-12 col-md-5">
+          <label className="form-label small fw-medium mb-1">
+            <i className="fas fa-file me-1 text-muted"></i>Archivo <span className="text-danger">*</span>
+          </label>
+          <div>
+            <label
+              className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
+              htmlFor="doc-upload-input"
+              style={{ cursor: 'pointer', fontSize: '12px' }}
+            >
+              <i className="fas fa-folder-open" style={{ fontSize: '11px' }}></i>
+              {selectedFile ? 'Cambiar archivo' : 'Seleccionar archivo'}
+            </label>
+            <input
+              id="doc-upload-input"
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+              onChange={handleFile}
+              disabled={uploading}
+              style={{ display: 'none' }}
+            />
+            {selectedFile && (
+              <div className="mt-1 small text-success d-flex align-items-center gap-1">
+                <i className="fas fa-check-circle"></i>
+                <span className="text-truncate" style={{ maxWidth: '260px' }} title={selectedFile.name}>
+                  {selectedFile.name}
+                </span>
+                <span className="text-muted">({(selectedFile.size / 1024).toFixed(1)} KB)</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Botones */}
+        <div className="col-12 col-md-2 d-flex align-items-end gap-2 justify-content-md-end">
+          <button
+            className="btn btn-sm btn-outline-secondary"
+            onClick={onCancel}
+            disabled={uploading}
+          >
+            Cancelar
+          </button>
+          <button
+            className="btn btn-sm btn-primary d-flex align-items-center gap-1"
+            onClick={handleUpload}
+            disabled={uploading || !selectedFile || !tipoDocumentoId}
+          >
+            {uploading
+              ? <><i className="fas fa-circle-notch fa-spin" style={{ fontSize: '11px' }}></i> Subiendo...</>
+              : <><i className="fas fa-upload" style={{ fontSize: '11px' }}></i> Subir</>
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ═══════════════════════════════════════════
+   LISTA PRINCIPAL
+═══════════════════════════════════════════ */
+const DocumentoLista = ({ colaboradorId, onRefresh }) => {
+  const [page, setPage]             = useState(0);
   const [downloading, setDownloading] = useState(false);
-  const [previewDocumento, setPreviewDocumento] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
+  const [showUploader, setShowUploader] = useState(false);
+  const [previewDoc,   setPreviewDoc]   = useState(null);
+  const [previewUrl,   setPreviewUrl]   = useState(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
-  
+
   const { data, loading, refetch } = useFetch(
     () => documentoApi.getByColaborador(colaboradorId, page, 10),
     [colaboradorId, page]
   );
-  
-  const documentos = data?.data?.content || [];
-  const totalPages = data?.data?.totalPages || 0;
+
+  const documentos    = data?.data?.content      || [];
+  const totalPages    = data?.data?.totalPages    || 0;
   const totalElements = data?.data?.totalElements || 0;
-  
+  const from = totalElements === 0 ? 0 : page * 10 + 1;
+  const to   = Math.min((page + 1) * 10, totalElements);
+
+  /* Acciones */
   const handleDownload = async (id) => {
     setDownloading(true);
-    try {
-      await documentoApi.download(id);
-    } catch (error) {
-      console.error('Error al descargar:', error);
-      alert('Error al descargar el documento');
-    } finally {
-      setDownloading(false);
-    }
+    try { await documentoApi.download(id); }
+    catch { alert('Error al descargar el documento'); }
+    finally { setDownloading(false); }
   };
-  
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('¿Eliminar este documento?')) return;
+    try { await documentoApi.delete(id); refetch(); if (onRefresh) onRefresh(); }
+    catch { alert('Error al eliminar el documento'); }
+  };
+
   const handlePreview = async (doc) => {
-    setPreviewDocumento(doc);
+    setPreviewDoc(doc);
     setLoadingPreview(true);
-    
     try {
       const token = localStorage.getItem('siglu_token');
-      const response = await fetch(`http://localhost:8080/api/documentos/download/${doc.id}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+      const res   = await fetch(`http://localhost:8080/api/documentos/view/${doc.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
-      
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
-        setPreviewUrl(url);
+      if (res.ok) {
+        const blob = await res.blob();
+        setPreviewUrl(URL.createObjectURL(blob));
       } else {
-        console.error('Error al cargar preview');
+        alert('No se pudo cargar la vista previa');
+        setPreviewDoc(null);
       }
-    } catch (error) {
-      console.error('Error:', error);
-    } finally {
-      setLoadingPreview(false);
-    }
+    } catch { alert('Error al cargar el documento'); setPreviewDoc(null); }
+    finally { setLoadingPreview(false); }
   };
-  
+
   const closePreview = () => {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
-    setPreviewDocumento(null);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewDoc(null);
     setPreviewUrl(null);
   };
-  
-  const handleDelete = async (id) => {
-    if (window.confirm('¿Estás seguro de eliminar este documento?')) {
-      try {
-        await documentoApi.delete(id);
-        refetch();
-        if (onRefresh) onRefresh();
-      } catch (error) {
-        console.error('Error al eliminar:', error);
-        alert('Error al eliminar el documento');
-      }
-    }
+
+  const handleUploadSuccess = () => {
+    setShowUploader(false);
+    refetch();
+    if (onRefresh) onRefresh();
   };
-  
-  const formatBytes = (bytes) => {
-    if (!bytes) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
-  
-  const from = totalElements === 0 ? 0 : page * 10 + 1;
-  const to = Math.min((page + 1) * 10, totalElements);
-  
-  const getFileIcon = (mimeType, nombreArchivo) => {
-    if (mimeType === 'application/pdf') return 'fa-file-pdf';
-    if (mimeType?.startsWith('image/')) return 'fa-file-image';
-    if (mimeType?.includes('word')) return 'fa-file-word';
-    if (nombreArchivo?.toLowerCase().includes('.xls')) return 'fa-file-excel';
-    return 'fa-file-alt';
-  };
-  
+
+  /* Paginación con elipsis */
+  const pageNumbers = Array.from({ length: totalPages }, (_, i) => i)
+    .filter((i) => i === 0 || i === totalPages - 1 || Math.abs(i - page) <= 1)
+    .reduce((acc, i, idx, arr) => {
+      if (idx > 0 && i - arr[idx - 1] > 1) acc.push('...');
+      acc.push(i);
+      return acc;
+    }, []);
+
   if (loading) {
     return (
-      <div style={styles.loadingState}>
-        <i className="fas fa-circle-notch fa-spin" style={{ fontSize: '20px', color: '#185FA5', marginBottom: '8px' }}></i>
-        <span style={{ color: '#6b7280', fontSize: '14px' }}>Cargando documentos...</span>
+      <div className="d-flex flex-column align-items-center justify-content-center py-5 gap-2 text-muted">
+        <i className="fas fa-circle-notch fa-spin fs-4" style={{ color: '#185FA5' }}></i>
+        <span className="small">Cargando documentos...</span>
       </div>
     );
   }
-  
+
   return (
     <div>
-      <div style={styles.header}>
-        <div>
-          <span style={{ fontSize: '13px', color: '#6b7280' }}>
-            <i className="fas fa-file-alt"></i> {totalElements} documento{totalElements !== 1 ? 's' : ''}
-          </span>
-        </div>
+      {/* ── Barra superior ── */}
+      <div className="d-flex justify-content-between align-items-center mb-3">
+        <span className="text-muted small">
+          <i className="fas fa-file-alt me-1"></i>
+          {totalElements} documento{totalElements !== 1 ? 's' : ''}
+        </span>
+        {!showUploader && (
+          <button
+            className="btn btn-sm btn-primary d-flex align-items-center gap-1"
+            onClick={() => setShowUploader(true)}
+          >
+            <i className="fas fa-plus" style={{ fontSize: '11px' }}></i> Subir Documento
+          </button>
+        )}
       </div>
-      
+
+      {/* ── Panel uploader (inline) ── */}
+      {showUploader && (
+        <UploaderPanel
+          colaboradorId={colaboradorId}
+          onSuccess={handleUploadSuccess}
+          onCancel={() => setShowUploader(false)}
+        />
+      )}
+
+      {/* ── Tabla ── */}
       {documentos.length === 0 ? (
-        <div style={styles.emptyState}>
-          <i className="fas fa-folder-open" style={{ fontSize: '32px', color: '#d1d5db', marginBottom: '8px' }}></i>
-          <span style={{ color: '#6b7280', fontSize: '14px' }}>No hay documentos subidos</span>
+        <div className="d-flex flex-column align-items-center justify-content-center py-5 gap-2 text-muted">
+          <i className="fas fa-folder-open fs-1" style={{ color: '#d1d5db' }}></i>
+          <span className="small">No hay documentos subidos</span>
+          {!showUploader && (
+            <button
+              className="btn btn-sm btn-primary d-flex align-items-center gap-1 mt-1"
+              onClick={() => setShowUploader(true)}
+            >
+              <i className="fas fa-plus" style={{ fontSize: '11px' }}></i> Subir primer documento
+            </button>
+          )}
         </div>
       ) : (
         <>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={styles.table}>
-              <thead>
+          <div className="table-responsive">
+            <table
+              className="table table-hover align-middle mb-0"
+              style={{ fontSize: '13px', tableLayout: 'fixed', width: '100%' }}
+            >
+              <colgroup>
+                <col style={{ width: '36px'  }} />
+                <col style={{ width: '60px'  }} />
+                <col style={{ width: '20%'   }} />
+                <col />
+                <col style={{ width: '75px'  }} />
+                <col style={{ width: '90px'  }} />
+                <col style={{ width: '90px'  }} />
+              </colgroup>
+              <thead style={{ background: '#f8f9fa' }}>
                 <tr>
-                  <th style={{ width: '40px' }}>#</th>
-                  <th style={{ width: '60px' }}>Sección</th>
-                  <th>Tipo</th>
-                  <th>Nombre</th>
-                  <th>Descripción</th>
-                  <th style={{ width: '80px' }}>Tamaño</th>
-                  <th style={{ width: '100px' }}>Subido</th>
-                  <th style={{ width: '120px' }}>Acciones</th>
+                  {['#','Sección','Tipo','Nombre','Tamaño','Subido','Acciones'].map((h) => (
+                    <th key={h} className="text-muted fw-semibold" style={{ fontSize: '12px', padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                      {h}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {documentos.map((doc, idx) => (
                   <tr key={doc.id}>
-                    <td style={styles.td}>{idx + 1}</td>
-                    <td style={styles.td}>
-                      <span style={styles.badgeSeccion}>
-                        {doc.tipoDocumentoSeccion}
+                    <td className="text-muted" style={{ padding: '10px 12px' }}>{page * 10 + idx + 1}</td>
+                    <td style={{ padding: '10px 12px' }}>
+                      <span
+                        className="badge rounded-1 fw-normal"
+                        style={{ background: '#EAF3DE', color: '#27500A', fontSize: '11px', padding: '3px 7px' }}
+                      >
+                        {doc.tipoDocumentoSeccion || 'SEC'}
                       </span>
                     </td>
-                    <td style={{ ...styles.td, fontWeight: '500' }}>{doc.tipoDocumentoNombre}</td>
-                    <td style={{ ...styles.td, color: '#185FA5' }}>
-                      <i className={`fas ${getFileIcon(doc.mimeType, doc.nombreArchivo)}`} style={{ marginRight: '6px' }}></i>
+                    <TruncCell text={doc.tipoDocumentoNombre || '-'} />
+                    <td
+                      title={doc.nombreArchivo}
+                      style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '10px 12px', color: '#185FA5' }}
+                    >
+                      <i className={`fas ${fileIcon(doc.mimeType, doc.nombreArchivo)} me-1`} style={{ fontSize: '12px' }}></i>
                       {doc.nombreArchivo}
                     </td>
-                    <td style={{ ...styles.td, maxWidth: '200px', whiteSpace: 'normal', wordBreak: 'break-word' }}>
-                      {doc.descripcion || '—'}
+                    <td className="text-muted" style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                      {doc.tamanoBytes
+                        ? (() => { const k=1024,s=['B','KB','MB','GB'],i=Math.floor(Math.log(doc.tamanoBytes)/Math.log(k)); return parseFloat((doc.tamanoBytes/Math.pow(k,i)).toFixed(1))+' '+s[i]; })()
+                        : '—'}
                     </td>
-                    <td style={styles.td}>{formatBytes(doc.tamanoBytes)}</td>
-                    <td style={styles.td}>{new Date(doc.fechaSubida).toLocaleDateString()}</td>
-                    <td style={styles.td}>
-                      <div style={styles.actions}>
+                    <td className="text-muted" style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                      {doc.fechaSubida || doc.createdAt
+                        ? new Date(doc.fechaSubida ?? doc.createdAt).toLocaleDateString('es-PE')
+                        : '—'}
+                    </td>
+                    <td style={{ padding: '10px 12px' }}>
+                      <div className="d-flex gap-1">
+                        {/* Vista previa */}
                         <button
-                          onClick={() => handlePreview(doc)}
-                          style={styles.actionBtn}
+                          className="btn btn-sm"
                           title="Vista previa"
+                          onClick={() => handlePreview(doc)}
+                          style={{ width: '28px', height: '28px', padding: 0, color: '#6b7280', border: '1px solid #e5e7eb', borderRadius: '6px' }}
                         >
-                          <i className="fas fa-eye"></i>
+                          <i className="fas fa-eye" style={{ fontSize: '11px' }}></i>
                         </button>
+                        {/* Descargar */}
                         <button
-                          onClick={() => handleDownload(doc.id)}
-                          style={styles.actionBtn}
+                          className="btn btn-sm"
                           title="Descargar"
                           disabled={downloading}
+                          onClick={() => handleDownload(doc.id)}
+                          style={{ width: '28px', height: '28px', padding: 0, color: '#185FA5', border: '1px solid #185FA5', borderRadius: '6px' }}
                         >
-                          <i className="fas fa-download"></i>
+                          <i className="fas fa-download" style={{ fontSize: '11px' }}></i>
                         </button>
+                        {/* Eliminar */}
                         <button
-                          onClick={() => handleDelete(doc.id)}
-                          style={{ ...styles.actionBtn, ...styles.actionBtnDanger }}
+                          className="btn btn-sm"
                           title="Eliminar"
+                          onClick={() => handleDelete(doc.id)}
+                          style={{ width: '28px', height: '28px', padding: 0, color: '#dc2626', border: '1px solid #fecaca', borderRadius: '6px' }}
                         >
-                          <i className="fas fa-trash-alt"></i>
+                          <i className="fas fa-trash-alt" style={{ fontSize: '11px' }}></i>
                         </button>
                       </div>
                     </td>
@@ -186,291 +370,89 @@ const DocumentoLista = ({ colaboradorId, colaboradorNombre, onRefresh }) => {
               </tbody>
             </table>
           </div>
-          
+
+          {/* Paginación */}
           {totalPages > 1 && (
-            <div style={styles.pagination}>
-              <span style={styles.pageInfo}>Mostrando {from}–{to} de {totalElements}</span>
-              <div style={styles.pageBtns}>
-                <button onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0} style={styles.pageBtn}>
-                  <i className="fas fa-chevron-left"></i>
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i)
-                  .filter(i => i === 0 || i === totalPages - 1 || Math.abs(i - page) <= 1)
-                  .map((i, idx, arr) => {
-                    if (idx > 0 && i - arr[idx - 1] > 1) return <span key={`dots-${idx}`}>…</span>;
-                    return (
-                      <button key={i} onClick={() => setPage(i)} style={{ ...styles.pageBtn, ...(page === i ? styles.pageBtnActive : {}) }}>
-                        {i + 1}
-                      </button>
-                    );
-                  })}
-                <button onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))} disabled={page + 1 >= totalPages} style={styles.pageBtn}>
-                  <i className="fas fa-chevron-right"></i>
-                </button>
-              </div>
+            <div className="d-flex justify-content-between align-items-center px-1 pt-2 mt-1" style={{ borderTop: '1px solid #f0f0f0' }}>
+              <span className="text-muted small">Mostrando {from}–{to} de {totalElements}</span>
+              <nav>
+                <ul className="pagination pagination-sm mb-0">
+                  <li className={`page-item ${page === 0 ? 'disabled' : ''}`}>
+                    <button className="page-link" onClick={() => setPage((p) => Math.max(0, p - 1))}>
+                      <i className="fas fa-chevron-left" style={{ fontSize: '11px' }}></i>
+                    </button>
+                  </li>
+                  {pageNumbers.map((i, idx) =>
+                    i === '...' ? (
+                      <li key={`d-${idx}`} className="page-item disabled"><span className="page-link">…</span></li>
+                    ) : (
+                      <li key={i} className={`page-item ${page === i ? 'active' : ''}`}>
+                        <button className="page-link" onClick={() => setPage(i)}>{i + 1}</button>
+                      </li>
+                    )
+                  )}
+                  <li className={`page-item ${page + 1 >= totalPages ? 'disabled' : ''}`}>
+                    <button className="page-link" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}>
+                      <i className="fas fa-chevron-right" style={{ fontSize: '11px' }}></i>
+                    </button>
+                  </li>
+                </ul>
+              </nav>
             </div>
           )}
         </>
       )}
-      
-      {/* Modal de vista previa */}
-      {previewDocumento && (
-        <div style={modalOverlayStyle} onClick={closePreview}>
-          <div style={modalStyle} onClick={(e) => e.stopPropagation()}>
-            <div style={modalHeaderStyle}>
-              <h3 style={modalTitleStyle}>
-                <i className={`fas ${getFileIcon(previewDocumento.mimeType, previewDocumento.nombreArchivo)}`} style={{ marginRight: '8px', color: '#185FA5' }}></i>
-                {previewDocumento.nombreArchivo}
-              </h3>
-              <button onClick={closePreview} style={closeButtonStyle}>✕</button>
+
+      {/* ── Modal vista previa ── */}
+      {previewDoc && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
+          style={{ background: 'rgba(0,0,0,0.7)', zIndex: 1055 }}
+          onClick={closePreview}
+        >
+          <div
+            className="bg-white rounded-3 shadow d-flex flex-column"
+            style={{ width: '92%', maxWidth: '1000px', maxHeight: '90vh', overflow: 'hidden' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header modal */}
+            <div className="d-flex justify-content-between align-items-center px-4 py-3" style={{ background: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
+              <h6 className="fw-semibold mb-0 text-truncate" style={{ maxWidth: '80%' }}>
+                <i className={`fas ${fileIcon(previewDoc.mimeType, previewDoc.nombreArchivo)} me-2`} style={{ color: '#185FA5' }}></i>
+                {previewDoc.nombreArchivo}
+              </h6>
+              <button className="btn-close" onClick={closePreview}></button>
             </div>
-            
-            <div style={modalBodyStyle}>
+
+            {/* Body modal */}
+            <div className="d-flex align-items-center justify-content-center flex-grow-1 p-3" style={{ minHeight: '400px', overflow: 'auto' }}>
               {loadingPreview ? (
-                <div style={styles.loadingState}>
-                  <i className="fas fa-circle-notch fa-spin" style={{ fontSize: '24px', color: '#185FA5' }}></i>
-                  <span>Cargando...</span>
+                <div className="d-flex flex-column align-items-center gap-2 text-muted">
+                  <i className="fas fa-circle-notch fa-spin fs-4" style={{ color: '#185FA5' }}></i>
+                  <span className="small">Cargando...</span>
                 </div>
-              ) : previewDocumento.mimeType === 'application/pdf' && previewUrl ? (
-                <iframe
-                  src={previewUrl}
-                  style={previewIframeStyle}
-                  title="Vista previa PDF"
-                />
-              ) : previewDocumento.mimeType?.startsWith('image/') && previewUrl ? (
-                <img
-                  src={previewUrl}
-                  alt={previewDocumento.nombreArchivo}
-                  style={previewImageStyle}
-                />
+              ) : previewDoc.mimeType === 'application/pdf' && previewUrl ? (
+                <iframe src={previewUrl} style={{ width: '100%', height: '600px', border: 'none', borderRadius: '8px' }} title="Vista previa PDF" />
+              ) : previewDoc.mimeType?.startsWith('image/') && previewUrl ? (
+                <img src={previewUrl} alt={previewDoc.nombreArchivo} style={{ maxWidth: '100%', maxHeight: '500px', objectFit: 'contain' }} />
               ) : (
-                <div style={noPreviewStyle}>
+                <div className="text-center text-muted">
                   <i className="fas fa-file-alt" style={{ fontSize: '48px', color: '#9ca3af', marginBottom: '16px' }}></i>
-                  <p>Vista previa no disponible para este tipo de archivo</p>
-                  <button onClick={() => handleDownload(previewDocumento.id)} style={downloadButtonStyle}>
-                    <i className="fas fa-download" style={{ marginRight: '8px' }}></i>
-                    Descargar archivo
+                  <p className="small">Vista previa no disponible para este tipo de archivo</p>
+                  <button
+                    className="btn btn-sm btn-primary d-inline-flex align-items-center gap-1 mt-2"
+                    onClick={() => handleDownload(previewDoc.id)}
+                  >
+                    <i className="fas fa-download" style={{ fontSize: '11px' }}></i> Descargar archivo
                   </button>
                 </div>
               )}
             </div>
-            
-            {previewDocumento.descripcion && (
-              <div style={modalFooterStyle}>
-                <strong>Descripción:</strong> {previewDocumento.descripcion}
-              </div>
-            )}
           </div>
         </div>
       )}
     </div>
   );
-};
-
-const modalOverlayStyle = {
-  position: 'fixed',
-  top: 0,
-  left: 0,
-  right: 0,
-  bottom: 0,
-  backgroundColor: 'rgba(0,0,0,0.7)',
-  display: 'flex',
-  justifyContent: 'center',
-  alignItems: 'center',
-  zIndex: 1001
-};
-
-const modalStyle = {
-  backgroundColor: 'white',
-  borderRadius: '12px',
-  width: '90%',
-  maxWidth: '900px',
-  maxHeight: '90vh',
-  display: 'flex',
-  flexDirection: 'column',
-  overflow: 'hidden'
-};
-
-const modalHeaderStyle = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  padding: '16px 20px',
-  borderBottom: '1px solid #e5e7eb',
-  backgroundColor: '#f9fafb'
-};
-
-const modalTitleStyle = {
-  fontSize: '16px',
-  fontWeight: '600',
-  color: '#1e293b',
-  margin: 0
-};
-
-const closeButtonStyle = {
-  background: 'none',
-  border: 'none',
-  fontSize: '20px',
-  cursor: 'pointer',
-  color: '#6b7280'
-};
-
-const modalBodyStyle = {
-  padding: '20px',
-  flex: 1,
-  overflow: 'auto',
-  display: 'flex',
-  justifyContent: 'center',
-  alignItems: 'center',
-  minHeight: '300px'
-};
-
-const previewIframeStyle = {
-  width: '100%',
-  height: '500px',
-  border: 'none',
-  borderRadius: '8px'
-};
-
-const previewImageStyle = {
-  maxWidth: '100%',
-  maxHeight: '500px',
-  objectFit: 'contain'
-};
-
-const noPreviewStyle = {
-  textAlign: 'center',
-  padding: '40px'
-};
-
-const downloadButtonStyle = {
-  padding: '10px 20px',
-  backgroundColor: '#185FA5',
-  color: 'white',
-  border: 'none',
-  borderRadius: '6px',
-  cursor: 'pointer',
-  fontSize: '14px',
-  marginTop: '16px'
-};
-
-const modalFooterStyle = {
-  padding: '12px 20px',
-  borderTop: '1px solid #e5e7eb',
-  backgroundColor: '#f9fafb',
-  fontSize: '13px',
-  color: '#374151'
-};
-
-const styles = {
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '16px'
-  },
-  table: {
-    width: '100%',
-    borderCollapse: 'collapse',
-    backgroundColor: 'white',
-    borderRadius: '8px',
-    overflow: 'hidden',
-    fontSize: '13px'
-  },
-  th: {
-    padding: '10px 12px',
-    textAlign: 'left',
-    fontSize: '12px',
-    fontWeight: '600',
-    color: '#6b7280',
-    background: '#f9fafb',
-    borderBottom: '1px solid #e5e7eb'
-  },
-  td: {
-    padding: '10px 12px',
-    fontSize: '13px',
-    color: '#111827',
-    borderBottom: '1px solid #f3f4f6'
-  },
-  badgeSeccion: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    padding: '3px 8px',
-    borderRadius: '4px',
-    fontSize: '11px',
-    fontWeight: '500',
-    background: '#EAF3DE',
-    color: '#27500A'
-  },
-  actions: {
-    display: 'flex',
-    gap: '6px'
-  },
-  actionBtn: {
-    width: '28px',
-    height: '28px',
-    border: 'none',
-    borderRadius: '6px',
-    background: 'none',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#6b7280',
-    fontSize: '13px'
-  },
-  actionBtnDanger: {
-    color: '#dc2626'
-  },
-  loadingState: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '48px'
-  },
-  emptyState: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '48px'
-  },
-  pagination: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '12px 16px',
-    borderTop: '1px solid #e5e7eb',
-    marginTop: '16px'
-  },
-  pageInfo: {
-    fontSize: '12px',
-    color: '#6b7280'
-  },
-  pageBtns: {
-    display: 'flex',
-    gap: '4px',
-    alignItems: 'center'
-  },
-  pageBtn: {
-    width: '32px',
-    height: '32px',
-    border: '1px solid #d1d5db',
-    borderRadius: '6px',
-    background: '#fff',
-    color: '#6b7280',
-    fontSize: '13px',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  pageBtnActive: {
-    background: '#185FA5',
-    color: '#fff',
-    borderColor: '#185FA5'
-  }
 };
 
 export default DocumentoLista;

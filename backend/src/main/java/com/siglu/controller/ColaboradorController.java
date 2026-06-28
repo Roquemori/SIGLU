@@ -3,6 +3,7 @@ package com.siglu.controller;
 import com.siglu.dto.ApiResponse;
 import com.siglu.dto.ColaboradorRequest;
 import com.siglu.dto.ColaboradorResponse;
+import com.siglu.dto.ContratoDTO;  // ← IMPORTANTE: Agregar esta línea
 import com.siglu.dto.PageResponse;
 import com.siglu.service.ColaboradorService;
 import jakarta.validation.Valid;
@@ -78,5 +79,12 @@ public class ColaboradorController {
     public ResponseEntity<ApiResponse<ColaboradorResponse>> findByDni(@PathVariable String dni) {
         ColaboradorResponse response = colaboradorService.findByDni(dni);
         return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{id}/contrato-activo")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERADOR', 'CONSULTA')")
+    public ResponseEntity<ApiResponse<ContratoDTO>> getContratoActivo(@PathVariable Long id) {
+        ContratoDTO contrato = colaboradorService.findContratoActivoByColaboradorId(id);
+        return ResponseEntity.ok(ApiResponse.success(contrato));
     }
 }

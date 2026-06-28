@@ -68,6 +68,7 @@ public class DocumentoController {
         return ResponseEntity.ok(ApiResponse.success(response, "Documento subido exitosamente"));
     }
     
+    // ENDPOINT PARA DESCARGAR (attachment)
     @GetMapping("/download/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'OPERADOR', 'CONSULTA')")
     public ResponseEntity<Resource> descargarDocumento(@PathVariable Long id) throws IOException {
@@ -81,6 +82,41 @@ public class DocumentoController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encodedFilename)
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(resource);
+    }
+    
+    // NUEVO ENDPOINT PARA VISUALIZAR PDF (inline)
+    @GetMapping("/view/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERADOR', 'CONSULTA')")
+    public ResponseEntity<Resource> visualizarDocumento(@PathVariable Long id) throws IOException {
+        Resource resource = documentoService.descargarDocumento(id);
+        
+        String filename = resource.getFilename();
+        String encodedFilename = URLEncoder.encode(filename, StandardCharsets.UTF_8)
+                .replaceAll("\\+", "%20");
+        
+        // Determinar el content type según la extensión del archivo
+        MediaType mediaType = getMediaType(filename);
+        
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename*=UTF-8''" + encodedFilename)
+                .contentType(mediaType)
+                .body(resource);
+    }
+    
+    private MediaType getMediaType(String filename) {
+        if (filename.endsWith(".pdf")) {
+            return MediaType.APPLICATION_PDF;
+        } else if (filename.endsWith(".jpg") || filename.endsWith(".jpeg")) {
+            return MediaType.IMAGE_JPEG;
+        } else if (filename.endsWith(".png")) {
+            return MediaType.IMAGE_PNG;
+        } else if (filename.endsWith(".doc")) {
+            return MediaType.parseMediaType("application/msword");
+        } else if (filename.endsWith(".docx")) {
+            return MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        } else {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
     }
     
     @GetMapping("/colaborador/{colaboradorId}")

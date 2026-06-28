@@ -18,7 +18,6 @@ export const documentoApi = {
   download: async (id) => {
     const token = localStorage.getItem('siglu_token');
     
-    // IMPORTANTE: Usar fetch con el token en el HEADER, no en la URL
     const response = await fetch(`http://localhost:8080/api/documentos/download/${id}`, {
       method: 'GET',
       headers: {
@@ -35,7 +34,6 @@ export const documentoApi = {
     const a = document.createElement('a');
     a.href = url;
     
-    // Extraer nombre del archivo
     const contentDisposition = response.headers.get('Content-Disposition');
     let filename = `documento_${id}`;
     if (contentDisposition) {
@@ -52,6 +50,28 @@ export const documentoApi = {
     window.URL.revokeObjectURL(url);
     
     return true;
+  },
+
+  // NUEVO MÉTODO PARA VISUALIZAR PDF (abre en el navegador)
+  visualizar: async (id) => {
+    const token = localStorage.getItem('siglu_token');
+    
+    const response = await fetch(`http://localhost:8080/api/documentos/view/${id}`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    
+    if (!response.ok) {
+      throw new Error(`Error ${response.status}: ${response.statusText}`);
+    }
+    
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    
+    // Devolver la URL para que el componente la use en un iframe
+    return { url, blob };
   },
   
   getByColaborador: async (colaboradorId, page = 0, size = 10) => {

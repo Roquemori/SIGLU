@@ -20,7 +20,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-siglu2026}
     volumes:
       - db-data:/var/lib/postgresql/data
-      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/init:/docker-entrypoint-initdb.d:ro,z
     networks:
       - siglu-net
     healthcheck:
@@ -43,6 +43,11 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-siglu}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-siglu2026}
       SPRING_PROFILES_ACTIVE: prod
+      # Forzamos al backend a usar el puerto 9000 internamente
+      SERVER_PORT: 9000 
+    ports:
+      # Exponemos el 8081 al host para pruebas directas
+      - "8081:9000" 
     volumes:
       - filestore-data:/app/uploads
     networks:
